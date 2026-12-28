@@ -1,13 +1,200 @@
-<html>
+<!DOCTYPE html>
+<html lang="zh-Hant">
 
 <head>
-  <title>Express</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Winxvideo AI 價格觀測站</title>
   <link rel="stylesheet" href="/stylesheets/style.css">
+  <style>
+    body {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 32px 16px;
+      font-size: 16px;
+      color: #222;
+    }
+
+    form {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: grid;
+      gap: 4px;
+    }
+
+    input,
+    button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 8px;
+      font: inherit;
+    }
+
+    button {
+      border: 0;
+      border-radius: 4px;
+      background: #1a5fb4;
+      color: #fff;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+    }
+
+    .error {
+      color: #b3261e;
+    }
+
+    table {
+      width: 100%;
+      margin-top: 12px;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      padding: 8px;
+      border: 1px solid #ccc;
+      text-align: left;
+    }
+
+    th {
+      background: #f2f2f2;
+    }
+
+    .price {
+      text-align: right;
+    }
+  </style>
 </head>
 
 <body>
-  <h1>Express</h1>
-  <p>Welcome to Express</p>
+  <h1>Winxvideo AI 價格觀測站</h1>
+
+  <h2>新增價格</h2>
+  <form id="price-form">
+    <label>
+      日期
+      <input type="date" name="date" required>
+    </label>
+    <label>
+      商品名稱
+      <input type="text" name="product_name" value="Winxvideo AI 終身版" required>
+    </label>
+    <label>
+      商品價格（美元）
+      <!-- step="any" 允許輸入小數 -->
+      <input type="number" name="price" min="0" step="any" required>
+    </label>
+    <button type="submit">新增</button>
+  </form>
+  <p id="message" role="status"></p>
+
+  <h2>價格紀錄</h2>
+  <label>
+    搜尋
+    <input type="search" id="search" placeholder="輸入日期或商品名稱">
+  </label>
+  <table>
+    <thead>
+      <tr>
+        <th>日期</th>
+        <th>商品名稱</th>
+        <th class="price">價格（美元）</th>
+      </tr>
+    </thead>
+    <tbody id="price-rows"></tbody>
+  </table>
+
+  <script>
+    const form = document.querySelector('#price-form');
+    const submitButton = form.querySelector('button');
+    const message = document.querySelector('#message');
+    const search = document.querySelector('#search');
+    const priceRows = document.querySelector('#price-rows');
+
+    // 保存從伺服器取得的所有資料，搜尋時直接篩選，不用重新請求
+    let prices = [];
+
+    function showMessage(text, isError = false) {
+      message.textContent = text;
+      message.classList.toggle('error', isError);
+    }
+
+    // 依搜尋文字篩選資料，並重新產生表格內容
+    function renderTable() {
+      const keyword = search.value.trim().toLowerCase();
+      const filtered = prices.filter((item) =>
+        item.date.toLowerCase().includes(keyword) ||
+        item.product_name.toLowerCase().includes(keyword)
+      );
+
+      priceRows.replaceChildren();
+
+      if (filtered.length === 0) {
+        const cell = priceRows.insertRow().insertCell();
+        cell.colSpan = 3;
+        cell.textContent = '沒有符合的資料';
+        return;
+      }
+
+      for (const item of filtered) {
+        const row = priceRows.insertRow();
+        // 使用 textContent，避免資料內容被當成 HTML 執行
+        row.insertCell().textContent = item.date;
+        row.insertCell().textContent = item.product_name;
+        const priceCell = row.insertCell();
+        priceCell.textContent = item.price;
+        priceCell.className = 'price';
+      }
+    }
+
+    // 從伺服器取得所有價格資料並更新表格
+    async function loadPrices() {
+      const response = await fetch('/api/prices');
+      if (!response.ok) throw new Error('伺服器回應錯誤');
+      prices = await response.json();
+      renderTable();
+    }
+
+    form.addEventListener('submit', async (event) => {
+      // 阻止表單預設的換頁行為，改用 fetch 送出
+      event.preventDefault();
+      submitButton.disabled = true; // 避免連點造成重複新增
+
+      try {
+        const response = await fetch('/api/insert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        });
+        const text = await response.text();
+        showMessage(text, !response.ok);
+        if (!response.ok) return;
+
+        form.reset(); // 商品名稱會恢復成預設值
+        try {
+          await loadPrices();
+        } catch {
+          showMessage(`${text}，但表格更新失敗，請重新整理頁面`, true);
+        }
+      } catch {
+        showMessage('無法連線到伺服器，請稍後再試', true);
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+
+    search.addEventListener('input', renderTable);
+
+    // 開啟頁面時先載入一次資料
+    loadPrices().catch(() => showMessage('無法載入價格資料，請重新整理頁面', true));
+  </script>
 </body>
 
 </html>
