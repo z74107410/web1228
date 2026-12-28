@@ -31,6 +31,14 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/', indexRouter);
 app.use('/users', usersRouter);
 
+// 檢查是否為實際存在的 YYYY-MM-DD 日期
+function isValidDate(text) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  var date = new Date(text + 'T00:00:00Z');
+  // 轉換後必須和原本相同，才能排除 2026-02-30 這類會被自動進位的日期
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
+}
+
 // 查詢所有物價資料，依日期由舊到新排序
 app.get('/api/prices', function (req, res) {
   db.all('SELECT * FROM product_prices ORDER BY date ASC, id ASC', function (err, rows) {
@@ -52,6 +60,10 @@ app.post('/api/insert', function (req, res) {
 
   if (!date || !productName || !priceText) {
     return res.status(400).send('新增失敗：日期、商品名稱和價格都必須填寫');
+  }
+
+  if (!isValidDate(date)) {
+    return res.status(400).send('新增失敗：日期必須是有效的 YYYY-MM-DD');
   }
 
   var price = Number(priceText);
